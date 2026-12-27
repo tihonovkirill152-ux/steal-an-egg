@@ -1,0 +1,81 @@
+<!doctype html><html lang="ru"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Укради яйцо</title>
+<style>
+body{margin:0;overflow:hidden;font:16px system-ui,sans-serif;background:#2d5a3d;color:#fff;touch-action:none}
+canvas{display:block}
+.box{position:fixed;background:#183524;padding:10px;border-radius:10px}
+#join{top:30%;left:50%;transform:translateX(-50%);text-align:center}
+#hud{top:8px;left:8px}#shop{bottom:8px;left:8px;right:8px;display:flex;gap:6px;overflow-x:auto}
+#msg{top:80px;left:8px}
+button,input{font:inherit;padding:8px 12px;border-radius:8px;border:0;white-space:nowrap}
+button{background:#ffd23f;color:#222}
+[hidden]{display:none!important}
+</style>
+<canvas id="c"></canvas>
+<div class="box" id="join"><h2>Укради яйцо</h2><input id="nick" maxlength="14" placeholder="Твой ник"> <button id="go">Играть</button></div>
+<div class="box" id="hud" hidden></div><div class="box" id="msg" hidden></div>
+<div class="box" id="shop" hidden></div>
+<script>
+const $=id=>document.getElementById(id),cv=$('c'),g=cv.getContext('2d');
+let ws,id,S,keys={},touch=null,last='',timer,shown='';
+const fit=()=>{cv.width=innerWidth;cv.height=innerHeight};onresize=fit;fit();
+const say=t=>{$('msg').textContent=t;$('msg').hidden=false;clearTimeout(timer);timer=setTimeout(()=>$('msg').hidden=true,2500)};
+const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+$('go').onclick=()=>{
+ $('join').hidden=true;
+ ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host);
+ ws.onopen=()=>{let key;try{key=localStorage.key_}catch{}send({t:'join',nick:$('nick').value,key})};
+ ws.onmessage=e=>{const m=JSON.parse(e.data);
+  if(m.t==='hi'){id=m.id;try{localStorage.key_=m.key}catch{}$('hud').hidden=$('shop').hidden=false}
+  if(m.t==='msg')say(m.text);
+  if(m.t==='s')S=m};
+ ws.onclose=()=>say('Связь потеряна. Обнови страницу');
+};
+onkeydown=e=>{if(e.target.tagName!=='INPUT')keys[e.code]=1};onkeyup=e=>keys[e.code]=0;onblur=()=>keys={};
+cv.onpointerdown=e=>touch={x:e.clientX,y:e.clientY,dx:0,dy:0};
+onpointermove=e=>{if(touch){const x=e.clientX-touch.x,y=e.clientY-touch.y,l=Math.max(40,Math.hypot(x,y));touch.dx=x/l;touch.dy=y/l}};
+onpointerup=onpointercancel=()=>touch=null;
+setInterval(()=>{
+ const k=(a,b)=>keys[a]||keys[b]?1:0;
+ let x=k('KeyD','ArrowRight')-k('KeyA','ArrowLeft'),y=k('KeyS','ArrowDown')-k('KeyW','ArrowUp');
+ if(touch){x=+touch.dx.toFixed(2);y=+touch.dy.toFixed(2)}
+ const s=x+','+y;if(s!==last&&id){last=s;send({t:'dir',x,y})}
+},50);
+const UP=[100,500,2500,10000,40000],TC=[0,200,1500,10000],TN=['Без следа','Зелёный','Синий','Золотой'],COL=['','#7f7','#6cf','#fd3'],ANIMAL=['🐔','🦎','🐊','🦖','🐉'];
+function shop(me){
+ const key=me.l+'|'+me.tr+'|'+me.o+'|'+me.a;if(key===shown)return;shown=key;
+ const box=$('shop');box.innerHTML='';
+ const add=(t,f)=>{const b=document.createElement('button');b.textContent=t;b.onclick=f;box.append(b)};
+ add(me.l<6?'Дорожка '+(me.l+1)+' ур. за '+UP[me.l-1]:'Дорожка: максимум',()=>send({t:'upgrade'}));
+ [1,2,3].forEach(i=>add(TN[i]+' след'+(me.tr===i?' ✓':me.o.includes(i)?'':' за '+TC[i]),()=>send({t:'trail',i})));
+ add(me.a?'Команда':'Админ',()=>{const v=prompt(me.a?'/speed ник число, /coins ник число, /kick ник':'Код админа');if(v)send(me.a?{t:'cmd',text:v}:{t:'admin',code:v})});
+}
+const trails={};
+function text(t,x,y,s=16){g.font=s+'px system-ui';g.textAlign='center';g.textBaseline='middle';g.fillStyle='#fff';g.fillText(t,x,y)}
+function draw(){
+ requestAnimationFrame(draw);
+ const me=S&&S.p.find(p=>p.id===id);if(!me)return;
+ shop(me);$('hud').textContent='⚡ '+me.s+'   🪙 '+me.c+'   Игроков: '+S.p.length;
+ const z=Math.min(1,cv.height/700),vw=cv.width/z;
+ const cam=Math.max(0,Math.min(3000-vw,me.x-vw/2));
+ g.setTransform(1,0,0,1,0,0);g.fillStyle='#2d5a3d';g.fillRect(0,0,cv.width,cv.height);
+ g.setTransform(z,0,0,z,-cam*z,(cv.height-600*z)/2);
+ g.fillStyle='#5b9a57';g.fillRect(0,0,3000,600);
+ g.fillStyle='#c9a66b';g.fillRect(0,0,300,600);text('База',150,40,28);
+ g.fillStyle='#333';g.fillRect(40,420,160,130);text('Дорожка '+me.l+' ур.',120,485);
+ S.n.forEach((n,i)=>{
+  g.fillStyle='#7a5230';g.beginPath();g.ellipse(n.x,315,34,16,0,0,7);g.fill();
+  if(n.egg)text('🥚',n.x,298,34);
+  text(ANIMAL[i],n.mx,n.my,50+i*10);
+  text('Нужно ⚡ '+Math.ceil((n.v-150)/.5)+', награда '+n.c,n.x,200);
+ });
+ for(const p of S.p){
+  const t=trails[p.id]||(trails[p.id]=[]);t.push([p.x,p.y]);if(t.length>20)t.shift();
+  if(p.tr){g.strokeStyle=COL[p.tr];g.lineWidth=8;g.beginPath();t.forEach(a=>g.lineTo(...a));g.stroke()}
+  text('🏃',p.x,p.y,32);text((p.a?'👑 ':'')+p.n,p.x,p.y-30);
+  if(S.n.some(n=>n.th===p.id))text('🥚',p.x+18,p.y-5,22);
+ }
+}
+draw();
+</script></html>
